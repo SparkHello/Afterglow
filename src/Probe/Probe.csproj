@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <Version>0.3.0</Version>
+    <AssemblyName>Afterglow.Probe</AssemblyName>
+    <RootNamespace>Afterglow.Probe</RootNamespace>
+    <Product>余迹 · 临时网络采集助手</Product>
+    <Description>余迹 · 只读网络事件统计</Description>
+    <ApplicationIcon>../Afterglow/Afterglow.ico</ApplicationIcon>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);TEMPORARY_PROBE</DefineConstants>
+    <PublishSingleFile Condition="'$(RuntimeIdentifier)'!=''">true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
+    <UseAppHost>true</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Shared/Shared.csproj"/>
+    <Compile Include="../Agent/NetworkTrace.cs" Link="NetworkTrace.cs"/>
+    <Compile Include="../Agent/TrafficLedger.cs" Link="TrafficLedger.cs"/>
+    <Compile Include="../Agent/ProcessIdentity.cs" Link="ProcessIdentity.cs"/>
+  </ItemGroup>
+</Project>

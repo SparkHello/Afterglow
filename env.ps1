@@ -1,0 +1,9 @@
+$projectRoot=$PSScriptRoot
+$env:DOTNET_ROOT="$projectRoot\work\dotnet"
+$env:PATH="$env:DOTNET_ROOT;$env:PATH"
+$env:DOTNET_CLI_HOME="$projectRoot\work\cli"
+$env:NUGET_PACKAGES="$projectRoot\work\packages"
+$env:DOTNET_NOLOGO="1"
+$env:DOTNET_CLI_TELEMETRY_OPTOUT="1"
+$env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1"
+$env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true"

@@ -1,0 +1,9 @@
+work/
+**/bin/
+**/obj/
+dist/
+.vs/
+*.user
+*.tmp
+*.log
+*.pdb

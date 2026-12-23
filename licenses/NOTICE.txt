@@ -1,0 +1,11 @@
+余迹 Afterglow 0.1.0 — Third-party notices
+
+.NET and Windows Desktop Runtime 10.0.16
+Copyright (c) .NET Foundation and Contributors. See dotnet-license.txt, windowsdesktop-license.txt and dotnet-third-party.txt.
+
+Microsoft.Data.Sqlite.Core and System.Security.Cryptography.ProtectedData 10.0.16
+Copyright (c) Microsoft Corporation. All rights reserved. MIT license terms in dotnet-license.txt.
+
+SQLitePCLRaw.core and SQLitePCLRaw.provider.winsqlite3 2.1.11
+Copyright 2014-2024 SourceGear, LLC. Licensed under the Apache License, Version 2.0. See apache-2.0.txt.
+The Windows SQLite implementation is provided by the operating system.

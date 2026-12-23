@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Afterglow</AssemblyName>
+    <Version>0.2.0</Version>
+    <Version Condition="'$(FieldLab)'=='true'">0.3.0</Version>
+    <DefineConstants Condition="'$(ObservationOnly)'=='true'">$(DefineConstants);OBSERVATION_ONLY</DefineConstants>
+    <DefineConstants Condition="'$(FieldLab)'=='true'">$(DefineConstants);FIELD_LAB;OBSERVATION_ONLY</DefineConstants>
+    <Product>余迹 Afterglow</Product>
+    <Description>余迹 · Windows 后台活动监测</Description>
+    <ApplicationIcon>Afterglow.ico</ApplicationIcon>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <StartupObject>Afterglow.Desktop.Program</StartupObject>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Afterglow.ico" />
+    <AssemblyMetadata Include="ProbeHash" Value="$(ProbeHash)" Condition="'$(FieldLab)'=='true'" />
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+    <ProjectReference Include="../Rules/Rules.csproj" />
+    <ProjectReference Include="../Actions/Actions.csproj" />
+  </ItemGroup>
+</Project>

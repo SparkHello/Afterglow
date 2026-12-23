@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Afterglow.Actions</RootNamespace>
+    <AssemblyName>Afterglow.Actions</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ActionsTests" />
+    <InternalsVisibleTo Include="Afterglow.Limiter" />
+  </ItemGroup>
+</Project>

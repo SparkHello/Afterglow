@@ -62,6 +62,7 @@ public static class StudyReport
             p.PeakRemoteTcp == 0 && p.PeakLocalTcp == 0 && p.PeakUdp == 0 && p.ListenerSamples == p.Samples;
         if (p.FlowSamples == 0) return localListen ? "本机监听，流量未核验" : "流量未核验";
         if (p.AppSamples == 0) return "等待稳定样本";
+        if (p.LowRateAlerts > 0) return "长时间低速发送达到提醒条件";
         if (p.UploadAlerts > 0) return "发送达到提醒条件";
         if (!p.Complete) return "部分流量未核实";
         if (p.Up == 0 && p.Down == 0 && localListen && p.Loop == 0) return "仅见本机监听，未见非回环收发";
@@ -86,6 +87,27 @@ public static class StudyReport
         for (int i = record.Periods.Length - 1; i >= 0 && record.Periods[i].Phase == Phase.Absent; i--)
             start = record.Periods[i].From;
         return Math.Max(0, record.Elapsed - start);
+    }
+    public static int ResidualSeconds(ResidualWatch value) => Math.Max(0, (value.Ended ?? value.LastSeen) - value.Started);
+    // The local view may show the surviving file name. Exports keep it generic.
+    public static string? ResidualLine(StudyRecord record, bool local = false)
+    {
+        if (record.Residual is not { } r) return null;
+        string who = local && r.SoleHelper.Length > 0 ? r.SoleHelper : $"{Math.Max(1, r.LastProcesses)} 个关联进程";
+        string state = r.Reappeared
+            ? (r.Present ? $"消失后再次出现，最近一次在 {Clock(r.LastSeen)} 仍可见" : "曾消失后再次出现，随后又消失")
+            : r.Present
+                ? (record.Active ? $"已持续 {Duration(ResidualSeconds(r))}" : $"结束时仍可见，已观察 {Duration(ResidualSeconds(r))}")
+                : $"持续 {Duration(ResidualSeconds(r))} 后消失";
+        return $"退出后残留：{who}，{state}";
+    }
+    public static string TrialLine(StudyRecord record)
+    {
+        if (record.Trial is not { } t) return "";
+        string status = t.Active ? "进行中" : "已停止";
+        string result = t.Evaluated == 0 ? "尚无可评估的完整采样窗口" : $"已评估 {t.Evaluated} 次采样窗口，命中 {t.Matched} 次";
+        string when = t.FirstMatch >= 0 ? $"，首次命中 {Clock(t.FirstMatch)}，最近命中 {Clock(t.LastMatch)}" : "";
+        return $"专属规则试运行：{status}，{result}{when}，身份不符跳过 {t.Skipped} 次。";
     }
     // Use the sampled lifecycle for this comparison. Manual labels cannot turn a
     // foreground transfer into evidence of activity after the window disappeared.
@@ -117,6 +139,7 @@ public static class StudyReport
             return p.ActiveComponents > 0 ? "未见关联进程，仍有组件运行" :
                 duration < 3 ? "本轮未见关联进程" : $"连续 {Duration(duration)} 未见关联进程";
         }
+        if (p.LowRateAlerts > 0) return "本段长时间低速发送触发提醒，建议核对传输任务";
         if (p.UploadAlerts > 0) return "本段发送触发提醒，建议核对传输任务";
         if (p.Sustained && p.Running && p.Phase != Phase.Visible) return "后台出现持续高占用";
         if (p.Running && p.Label == Label.Exit && p.Phase != Phase.Visible)
@@ -135,7 +158,7 @@ public static class StudyReport
             meanCpuPercent = p.CpuSamples > 0 ? Math.Round(p.CpuSum / p.CpuSamples, 3) : (double?)null,
             peakCpuPercent = p.CpuSamples > 0 ? Math.Round(p.PeakCpu, 3) : (double?)null,
             peakWorkingSet = p.ProcessPeak > 0 ? p.PeakMemory : (long?)null,
-            lastWorkingSet = p.LastMemory > 0 ? p.LastMemory : (long?)null, p.Sustained, p.Alerts, p.UploadAlerts,
+            lastWorkingSet = p.LastMemory > 0 ? p.LastMemory : (long?)null, p.Sustained, p.Alerts, p.UploadAlerts, p.LowRateAlerts,
             p.FlowSamples, p.PartialSamples, p.Complete, p.AppSamples,
             sent = p.AppSamples > 0 ? p.Up : (long?)null, received = p.AppSamples > 0 ? p.Down : (long?)null,
             boundarySent = p.FlowSamples > 0 && p.Running ? p.BoundaryUp : (long?)null,
@@ -151,8 +174,23 @@ public static class StudyReport
             otherListenPeak = p.ListenerSamples > 0 ? p.PeakOtherListeners : (int?)null,
             p.LastLocalListeners, p.LastOtherListeners
         });
-        return JsonSerializer.Serialize(new { schema = 1, build = "0.3.0", bytes = "observed, non-loopback, excludes boundaries",
-            finish = record.Finish.ToString(), review = record.Review.ToString(), record.Alerts, stages },
+        var residual = record.Residual is { } r ? new
+        {
+            startedSeconds = r.Started, lastSeenSeconds = r.LastSeen,
+            endedSeconds = r.Ended, observedSeconds = ResidualSeconds(r), r.Samples,
+            processPeak = r.ProcessPeak, lastProcesses = r.LastProcesses,
+            peakWorkingSet = r.PeakMemory, lastWorkingSet = r.LastMemory,
+            soleHelperObserved = r.SoleHelper.Length > 0, stillPresentAtLastSample = r.Present, r.Reappeared
+        } : null;
+        var trial = record.Trial is { } t ? new
+        {
+            active = t.Active, startedSeconds = t.Started, t.Evaluated, t.Matched, t.Skipped,
+            firstMatchSeconds = t.FirstMatch >= 0 ? t.FirstMatch : (int?)null,
+            lastMatchSeconds = t.LastMatch >= 0 ? t.LastMatch : (int?)null,
+            rule = new { t.Rule.Schema, t.Rule.UploadMiB, t.Rule.ActiveSeconds, t.Rule.OnlyAfterClose, t.Rule.Suggestion }
+        } : null;
+        return JsonSerializer.Serialize(new { schema = 2, build = "0.3.1", bytes = "observed, non-loopback, excludes boundaries",
+            finish = record.Finish.ToString(), review = record.Review.ToString(), record.Alerts, residual, trial, stages },
             new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
     }
     public static string Markdown(StudyRecord record)
@@ -160,6 +198,10 @@ public static class StudyReport
         var b = new StringBuilder("# 余迹 · 单应用实测\n\n");
         b.AppendLine($"**{Summary(record)}**\n\n{Status(record.Finish)} · 经过 {Clock(record.Elapsed)} · 提醒 {record.Alerts} 次 · {Rating(record.Review)}\n");
         if (AfterClose(record) is string finding) b.AppendLine($"{finding}。切换时的数据单列。\n");
+        if (ResidualLine(record) is string residual) b.AppendLine($"{residual}。残留只按「已选退出」后的进程样本追踪，服务、驱动和启动项另列。\n");
+        int lowRateAlerts = record.Periods.Sum(p => p.LowRateAlerts);
+        if (lowRateAlerts > 0)
+            b.AppendLine($"本轮有 {lowRateAlerts} 次提醒来自长时间低速发送（至少持续 60 分钟、30 个活跃分钟）。\n");
         b.AppendLine("| 从开始计时 | 手动标记 | 实际状态 | 资源表现 | 流量概况 | 非回环发送 | 提醒 |");
         b.AppendLine("|---|---|---|---|---|---|---:|");
         foreach (var p in record.Periods)
@@ -179,6 +221,13 @@ public static class StudyReport
             if (last.LoginEntries > 0) b.AppendLine("\n最后一轮可见已登记的登录启动项，下次登录时可能重新启动。");
             if (last.LastMemory > 0) b.AppendLine($"\n最后一轮可见 {last.LastProcesses} 个进程，工作集合计 {Size(last.LastMemory)}。共享内存可能重复计算。");
             if (last.RegisteredServices > 0 || last.RegisteredTasks > 0) b.AppendLine($"\n最后一轮可见 {last.RegisteredServices} 个服务和 {last.RegisteredTasks} 个计划任务，登记状态与运行状态分开判断。");
+        }
+        if (record.Trial is { } trial)
+        {
+            b.AppendLine("\n## 专属规则试运行\n");
+            b.AppendLine($"规则：{trial.Rule.Describe()}\n");
+            b.AppendLine(TrialLine(record) + "\n");
+            b.AppendLine("试运行逐采样比较条件，不产生提醒、不改写规则，也不会执行建议操作。正式提醒还会合并同一事件。");
         }
         b.AppendLine("\n## 如何理解\n");
         b.AppendLine("- 时间取自各阶段首次和末次采样，通常相隔约 3 秒。手动标记仅供对照。窗口隐藏也可能是最小化到托盘。");

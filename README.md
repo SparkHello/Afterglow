@@ -1,9 +1,10 @@
 # 余迹 Afterglow
 
-面向 Windows 11 x64 的后台活动监测工具。当前的 0.3.0 免安装实测版可以对比关窗和从托盘退出后的表现。使用「应用活动」查找应用，点「开始实测」。按需开启流量核验，结束后临时助手退出。
+面向 Windows 11 x64 的后台活动监测工具。当前的 0.3.1 免安装实测版可以对比关窗和从托盘退出后的表现，并识别长时间低速发送、追踪退出后的残留进程、在实测中试运行专属规则。使用「应用活动」查找应用，点「开始实测」。按需开启流量核验，结束后临时助手退出。
 
-- [0.3.0 实测版使用指南](docs/Lab-0.3.0.md) 介绍如何观察、读懂报告和完全退出。
-- [0.3.0 验证方法](docs/Validation-0.3.0.md) 说明真实客户端对照、离线回放和统计边界。
+- [0.3.1 实测版使用指南](docs/Lab-0.3.1.md) 介绍新增长时间低速提醒、残留追踪、规则试运行和完全退出。
+- [0.3.1 验证方法](docs/Validation-0.3.1.md) 说明本版离线验证范围与边界。
+- [0.3.0 实测版使用指南](docs/Lab-0.3.0.md) 和 [0.3.0 验证方法](docs/Validation-0.3.0.md) 保留百度网盘真实客户端对照与 0.3.0 的统计边界。
 
 - [使用指南](docs/UserGuide.md) 介绍免安装观察版、安装测试版和数据清理。
 - [免安装版 0.2.0 验证记录](docs/Preview-0.2.0.md) 和 [0.1.0 验证记录](docs/Validation.md) 区分本机实测、模拟测试和待验证部分。
@@ -19,7 +20,7 @@
 # 构建与常规测试
 .\build.ps1
 
-# 生成 0.3.0 实测版并检查打包后的界面和后台运行
+# 生成 0.3.1 实测版并检查打包后的界面和后台运行
 .\build.ps1 -Lab
 .\tests\CheckPackages.ps1 -Lab -Smoke
 
@@ -32,7 +33,7 @@
 .\tests\CheckPackages.ps1 -PreviewOnly -Smoke
 ```
 
-安装包使用 Inno Setup 6.7.3，按实际位置设置 -Iscc。生成 0.3.0 免安装版可以使用 .\build.ps1 -Lab，无需 Inno Setup。项目本机已准备好 work\nuget 离线源及 work\inno\tools\ISCC.exe 时，可直接执行 .\build.ps1 -Offline -Package -Preview。生成物在 dist 目录。构建脚本不会执行安装程序。常规测试会使用临时 SQLite 库、本机回环模拟端点和屏幕外窗口。
+安装包使用 Inno Setup 6.7.3，按实际位置设置 -Iscc。生成 0.3.1 免安装版可以使用 .\build.ps1 -Lab，无需 Inno Setup。项目本机已准备好 work\nuget 离线源及 work\inno\tools\ISCC.exe 时，可直接执行 .\build.ps1 -Offline -Package -Preview。生成物在 dist 目录。构建脚本不会执行安装程序。常规测试会使用临时 SQLite 库、本机回环模拟端点和屏幕外窗口。
 
 ## 代码结构
 
@@ -60,4 +61,4 @@ dotnet run --project tests/DesktopTests -c Release -- --smoke
 dotnet run --project tests/TrafficFixture -c Release -- --observe
 ```
 
-回环样本独立于解决方案，见 [本机流量样本](tests/TrafficFixture/README.md)。界面测试截图在 work\previews，使用合成数据。构建环境与开发实测临时记录在 work 中，可能包含本机应用名，请勿将整个工作目录对外分享。0.3.0 临时助手已在单用户机器上完成一次完整的授权、采样与正常退出对照。安装版服务、升级卸载、异常断电和真实限网仍需在专用隔离环境验收。
+回环样本独立于解决方案，见 [本机流量样本](tests/TrafficFixture/README.md)。界面测试截图在 work\previews，使用合成数据。构建环境与开发实测临时记录在 work 中，可能包含本机应用名，请勿将整个工作目录对外分享。0.3.0 临时助手已在单用户机器上完成一次完整的授权、采样与正常退出对照；0.3.1 新增判断和界面只做了合成与离线验证，没有启动新的提权采集实测。安装版服务、升级卸载、异常断电和真实限网仍需在专用隔离环境验收。

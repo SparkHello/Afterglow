@@ -132,6 +132,65 @@ Step(81,app,9444);
 Check(Alerts()==1, "an isolated 9 KiB send after a 57 second quiet period cannot retrigger old bytes");
 for (int i=28;i<37;i++) Step(i*3,app,10*MiB);
 Check(Alerts()==2, "fresh sustained activity after quiet time still alerts");
+Reset();
+book = new StudyBook(db);
+Check(book.Start(app.Id,app.Name,0), "study for residual tracking starts");
+book.Update(Step(0,foreground),0,ctx);
+book.Mark(Label.Exit);
+book.Update(Step(3,app),3000,ctx);
+book.Update(Step(6,app),6000,ctx);
+Check(book.Current!.Residual is {Present:true, Samples:2, ProcessPeak:1, LastProcesses:1, SoleHelper:"private.exe"},
+      "exit residual tracks surviving process count and local file name");
+Check(StudyReport.ResidualLine(book.Current!)?.Contains("已持续")==true &&
+      !StudyReport.Json(book.Current!).Contains("private.exe") &&
+      !StudyReport.Markdown(book.Current!).Contains("private.exe"), "residual exports omit helper file name");
+book.Mark(Label.Automatic);
+book.Update(Step(9,empty),9000,ctx);
+Check(book.Current!.Residual is {Present:false, Ended:9, LastProcesses:1}, "residual disappearance time recorded");
+book.Update(Step(12,app),12000,ctx);
+Check(book.Current!.Residual is {Present:true, Reappeared:true, LastSeen:12}, "residual remains tracked after the marker changes and distinguishes reappearance");
+var limited = engine.Update(new MonitorFrame([],[]) { WindowSnapshotLimited=true }, new TrafficFrame("ok",true,false,[]), start.AddSeconds(15));
+book.Update(limited,15000,ctx);
+Check(book.Current!.Residual is {Present:true, Reappeared:true}, "limited snapshot cannot be mistaken for residual disappearance");
+book.End();
+Reset();
+book = new StudyBook(db);
+Check(!book.StartTrial(new Rule(1,2,3,true,"check"), Identity.Scope(app)), "trial needs an active study");
+Check(book.Start(app.Id,app.Name,0), "study for rule trial starts");
+book.Update(Step(0,foreground),0,ctx);
+var trialRule = new Rule(1,2,3,true,"check");
+Check(!book.StartTrial(trialRule,"") && book.StartTrial(trialRule,Identity.Scope(app)), "trial needs a verified scope");
+book.Mark(Label.Close);
+book.Update(Step(3,app,10*MiB),3000,ctx);
+book.Update(Step(6,app,5*MiB),6000,ctx);
+Check(book.Current!.Trial is {Active:true, Evaluated:1, Matched:1, Skipped:0, FirstMatch:6, LastMatch:6},
+      "trial evaluates the same complete post-close window without emitting an alert");
+book.Update(Step(9,app,5*MiB),9000,ctx);
+Check(book.Current!.Trial is {Evaluated:2, Matched:2, FirstMatch:6, LastMatch:9}, "trial accumulates matches over live samples");
+Check(Alerts()==0, "rule trial never emits or records a real alert");
+Check(book.StopTrial() && book.Current!.Trial is {Active:false}, "trial can be stopped independently");
+var trialReport = StudyReport.Json(book.Current!);
+using (var trialDoc = JsonDocument.Parse(trialReport))
+    Check(trialDoc.RootElement.GetProperty("trial").GetProperty("matched").GetInt32()==2 &&
+          !trialReport.Contains(Identity.Scope(app)), "trial report counts matches but omits the identity scope");
+Check(StudyReport.Markdown(book.Current!).Contains("已评估 2 次采样窗口，命中 2 次") &&
+      !StudyReport.Markdown(book.Current!).Contains("private.exe"), "trial summary exports without personal identifiers");
+book.End();
+var oldStudy = JsonSerializer.Deserialize<StudyRecord>(
+    """{"Key":"8a81d1af-1370-4b57-8c1e-f7b0f7df0552","AppId":"app.old","Name":"old","Started":"2026-12-23T10:00:00+08:00","Finish":4,"Review":0,"Periods":[]}""");
+Check(oldStudy is {Residual:null, Trial:null}, "0.3.0 studies without new annotations still load");
+Reset();
+book = new StudyBook(db);
+book.Start(app.Id,app.Name,0);
+book.Mark(Label.Close);
+book.Update(Step(0,app),0,ctx);
+for(int i=1;i<=1201;i++)book.Update(Step(i*3,app,4500),i*3000L,ctx);
+Check(book.Current!.Periods.Sum(p=>p.LowRateAlerts)==1 && book.Current.Periods.Sum(p=>p.UploadAlerts)==1,
+      "a long low-rate alert is recorded separately in the field study");
+Check(StudyReport.Markdown(book.Current!).Contains("长时间低速") &&
+      JsonDocument.Parse(StudyReport.Json(book.Current!)).RootElement.GetProperty("stages").EnumerateArray()
+        .Any(x=>x.GetProperty("lowRateAlerts").GetInt32()==1), "long low-rate evidence remains in both study exports");
+book.End();
 var before = new Dictionary<ulong,AdapterBytes>{{1,new(9,21)}};
 Check(ContextSampler.Delta(before,new(){{1,new(19,31)}})==new AdapterBytes(10,10) &&
     ContextSampler.Delta(before,new(){{1,new(1,30)}})==null &&

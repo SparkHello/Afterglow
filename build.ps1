@@ -49,9 +49,9 @@ try {
         Invoke-AfterglowBuild publish src\Afterglow\Afterglow.csproj -c Release -r win-x64 --self-contained true '-p:FieldLab=true' "-p:ProbeHash=$pin" '-p:DebugType=None' '-p:DebugSymbols=false' -o $stage @feed
         Invoke-AfterglowBuild publish tests\FieldRun\FieldRun.csproj -c Release -r win-x64 --self-contained false "-p:ProbeHash=$pin" '-p:DebugType=None' '-p:DebugSymbols=false' -o $runner @feed
         Copy-Item -LiteralPath "$stage\Afterglow.Probe.exe" -Destination $runner
-        Copy-Item -LiteralPath docs\Lab-0.3.0.md -Destination "$stage\UserGuide.md"
+        Copy-Item -LiteralPath docs\Lab-0.3.1.md -Destination "$stage\UserGuide.md"
         Copy-Item -LiteralPath licenses -Destination "$stage\licenses" -Recurse
-        $zip=Join-Path "$PSScriptRoot\dist" "Afterglow-Lab-0.3.0-x64.zip"
+        $zip=Join-Path "$PSScriptRoot\dist" "Afterglow-Lab-0.3.1-x64.zip"
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::CreateFromDirectory($stage,"$stage.zip",[System.IO.Compression.CompressionLevel]::Fastest,$false)
         Copy-Item -LiteralPath "$stage.zip" -Destination $zip -Force

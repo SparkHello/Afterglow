@@ -77,6 +77,8 @@ try
     }
     Check(Advisor.CheckEndpoint("http://127.0.0.1:8765/chat").IsLoopback &&
           Advisor.CheckEndpoint("https://example.invalid/v1").Scheme=="https","local and HTTPS endpoint validation only");
+    Check(Advisor.EventReport(new Notice(date,App,app.Name,"后台长时间低速发送","",true),date).Contains("长时间低速发送"),
+          "long low-rate alerts have a stable event-report category");
     Reject(()=>Advisor.CheckEndpoint("http://example.invalid/v1"),"insecure external URL");
     Reject(()=>Advisor.CheckEndpoint("https://example.invalid/v1?token=secret"),"credential query");
     Reject(()=>Advisor.CheckEndpoint("https://u:p@example.invalid/v1"),"credential in URL");
@@ -156,6 +158,20 @@ try
         int slow=0;
         for(int i=1;i<=335;i++)slow+=At(engine,i,closed,Frame(Row(7500))).NewAlerts.Count;
         Check(slow==1 && db.Samples(App).Count>=2,"long low-rate background upload and 120 s windows");
+        engine.Clear();
+        engine=new Engine(db,settings);
+        At(engine,0,closed,Frame());
+        var longSlow=new List<int>();
+        for(int i=1;i<=1205;i++)
+            if(At(engine,i*3,closed,Frame(Row(4500))).NewAlerts.Any(n=>n.Kind==NoticeKind.Upload)) longSlow.Add(i*3);
+        Check(longSlow.Count==1 && longSlow[0]==3603 && db.History(App).Single().Title.Contains("长时间低速"),
+              "sustained low-rate background upload alerts once after sixty minutes, not as a short burst");
+        engine.Clear();
+        engine=new Engine(db,settings);
+        At(engine,0,closed,Frame());
+        int oldBurst=0;
+        for(int i=1;i<=1201;i++)oldBurst+=At(engine,i*3,closed,Frame(Row(i==1?70*MiB:90))).NewAlerts.Count;
+        Check(oldBurst==0 && db.History(App).Count==0,"an old burst carried only by tiny heartbeats never becomes a long alert");
         engine.Clear();
 
         var next=new Rule(1,1,3,true,"limit");

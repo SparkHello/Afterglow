@@ -22,6 +22,7 @@ public sealed record Period(int From, int To, Phase Phase, Label Label)
     public bool Sustained { get; init; }
     public int Alerts { get; init; }
     public int UploadAlerts { get; init; }
+    public int LowRateAlerts { get; init; }
     public int FlowSamples { get; init; }
     public int PartialSamples { get; init; }
     public int AppSamples { get; init; }
@@ -57,10 +58,21 @@ public sealed record Period(int From, int To, Phase Phase, Label Label)
 public sealed record StudyRecord(Guid Key, string AppId, string Name, DateTime Started, Finish Finish,
     Review Review, Period[] Periods)
 {
+    // Optional annotations keep 0.3.0 study JSON readable without a migration.
+    public ResidualWatch? Residual { get; init; }
+    public RuleTrial? Trial { get; init; }
     [JsonIgnore] public bool Active => Finish == Finish.Running;
     [JsonIgnore] public int Elapsed => Periods.LastOrDefault()?.To ?? 0;
     [JsonIgnore] public int Alerts => Periods.Sum(p => p.Alerts);
 }
+
+/// <summary>Observed association processes after the user marked Exit. This is evidence to read, never an alert or action.</summary>
+public sealed record ResidualWatch(int Started, int LastSeen, int? Ended, int Samples, int ProcessPeak,
+    int LastProcesses, long PeakMemory, long LastMemory, string SoleHelper, bool Present, bool Reappeared);
+
+/// <summary>A candidate local rule evaluated against live study windows. It never emits a Notice.</summary>
+public sealed record RuleTrial(Rule Rule, string Scope, int Started, int Evaluated, int Matched, int Skipped,
+    int FirstMatch, int LastMatch, bool Active);
 
 /// <summary>One active, bounded study owned by the application, independent of its windows.</summary>
 public sealed class StudyBook
@@ -72,6 +84,7 @@ public sealed class StudyBook
     Label label;
     long origin, last, saved;
     bool seen, visible;
+    DateTime lastTrialSample;
     public StudyRecord? Current { get { lock (gate) return latest; } }
     public StudyBook(Ledger data)
     {
@@ -79,7 +92,11 @@ public sealed class StudyBook
         latest = db.Studies(1).FirstOrDefault();
         if (latest?.Active == true)
         {
-            latest = latest with { Finish = Finish.Interrupted };
+            latest = latest with
+            {
+                Finish = Finish.Interrupted,
+                Trial = latest.Trial is { Active: true } trial ? trial with { Active = false } : latest.Trial
+            };
             db.SaveStudy(latest);
         }
     }
@@ -99,6 +116,27 @@ public sealed class StudyBook
     }
     public void Mark(Label next) { lock (gate) { if (latest?.Active == true) label = next; } }
     public Label Marker { get { lock (gate) return label; } }
+    public bool StartTrial(Rule rule, string scope)
+    {
+        lock (gate)
+        {
+            if (latest?.Active != true || latest.Trial is { Active: true } || string.IsNullOrWhiteSpace(scope)) return false;
+            latest = latest with { Trial = new RuleTrial(rule, scope, latest.Elapsed, 0, 0, 0, -1, -1, true) };
+            lastTrialSample = default;
+            db.SaveStudy(latest);
+            return true;
+        }
+    }
+    public bool StopTrial()
+    {
+        lock (gate)
+        {
+            if (latest?.Trial is not { Active: true } trial) return false;
+            latest = latest with { Trial = trial with { Active = false } };
+            db.SaveStudy(latest);
+            return true;
+        }
+    }
     public void Rate(Review value)
     {
         lock (gate)
@@ -113,7 +151,11 @@ public sealed class StudyBook
         lock (gate)
         {
             if (latest?.Active != true) return;
-            latest = latest with { Finish = why };
+            latest = latest with
+            {
+                Finish = why,
+                Trial = latest.Trial is { } trial ? trial with { Active = false } : null
+            };
             db.SaveStudy(latest);
         }
     }
@@ -175,6 +217,7 @@ public sealed class StudyBook
                 Sustained = p.Sustained || app?.Trace.SustainedResource != null,
                 Alerts = p.Alerts + alerts.Length,
                 UploadAlerts = p.UploadAlerts + alerts.Count(x => x.Kind == NoticeKind.Upload),
+                LowRateAlerts = p.LowRateAlerts + alerts.Count(x => x.Kind == NoticeKind.Upload && x.Title.Contains("长时间")),
                 FlowSamples = p.FlowSamples + (measured ? 1 : 0),
                 PartialSamples = p.PartialSamples + (measured && !complete ? 1 : 0),
                 AppSamples = p.AppSamples + (measured && running && !boundary ? 1 : 0),
@@ -198,7 +241,56 @@ public sealed class StudyBook
                 LastLocalListeners = socket?.LoopbackListeners, LastOtherListeners = socket?.OtherListeners,
                 SoleHelper = helper
             };
-            latest = previous with { Periods = list.ToArray() };
+            var trial = previous.Trial;
+            if (trial is { Active: true } && s.RuleSamples.TryGetValue(id, out var trialSample) && trialSample.At > lastTrialSample)
+            {
+                lastTrialSample = trialSample.At;
+                if (trialSample.Partial || trial.Scope.Length == 0 || trialSample.Scope != trial.Scope)
+                    trial = trial with { Skipped = trial.Skipped + 1 };
+                else
+                {
+                    bool trialHit = trial.Rule.Matches(trialSample);
+                    trial = trial with
+                    {
+                        Evaluated = trial.Evaluated + 1,
+                        Matched = trial.Matched + (trialHit ? 1 : 0),
+                        FirstMatch = trialHit && trial.FirstMatch < 0 ? second : trial.FirstMatch,
+                        LastMatch = trialHit ? second : trial.LastMatch
+                    };
+                }
+            }
+            var residual = previous.Residual;
+            bool canObserveResidual = !limited && !missed;
+            if (residual != null || (label == Label.Exit && canObserveResidual))
+            {
+                if (running && phase == Phase.Visible)
+                {
+                    if (residual is { Present: true })
+                        residual = residual with { Present = false, Ended = second };
+                }
+                else if (running && canObserveResidual)
+                {
+                    int count = app!.Processes.Count;
+                    residual = residual == null
+                        ? new(second, second, null, 1, count, count, app.WorkingSet, app.WorkingSet, helper, true, false)
+                        : residual with
+                        {
+                            LastSeen = second,
+                            Ended = null,
+                            Samples = residual.Samples + 1,
+                            ProcessPeak = Math.Max(residual.ProcessPeak, count),
+                            LastProcesses = count,
+                            PeakMemory = Math.Max(residual.PeakMemory, app.WorkingSet),
+                            LastMemory = app.WorkingSet,
+                            SoleHelper = helper,
+                            Present = true,
+                            Reappeared = residual.Reappeared || !residual.Present
+                        };
+                }
+                else if (!running && canObserveResidual && residual is { Present: true })
+                    residual = residual with { Present = false, Ended = second };
+            }
+            latest = previous with { Periods = list.ToArray(), Residual = residual, Trial = trial };
             if (second >= 7200 || list.Count >= 512) End(Finish.Limit);
             else if (changed || now - saved >= 30000 || alerts.Length != 0) { db.SaveStudy(latest); saved = now; }
         }

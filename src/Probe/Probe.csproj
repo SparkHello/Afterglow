@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <AssemblyName>Afterglow.Probe</AssemblyName>
     <RootNamespace>Afterglow.Probe</RootNamespace>
     <Product>余迹 · 临时网络采集助手</Product>

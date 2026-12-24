@@ -3,7 +3,12 @@ using Afterglow.Shared;
 namespace Afterglow.Rules;
 
 public sealed record Snapshot(MonitorFrame Frame, TrafficFrame Traffic, IReadOnlyDictionary<string, Usage> Current,
-    IReadOnlyList<Notice> Notices, IReadOnlyList<Notice> NewAlerts, DateTime Time);
+    IReadOnlyList<Notice> Notices, IReadOnlyList<Notice> NewAlerts, DateTime Time)
+{
+    // The same live window used by the upload alert path. A field-study rule trial
+    // evaluates this rather than recomputing bytes from a different data source.
+    public IReadOnlyDictionary<string, WindowSample> RuleSamples { get; init; } = new Dictionary<string, WindowSample>();
+}
 public sealed class Engine(Ledger db, Settings config)
 {
     public const string Relay = "@relay", Unknown = "@unknown", Coverage = "@coverage";
@@ -26,8 +31,8 @@ public sealed class Engine(Ledger db, Settings config)
     Dictionary<string, SavedRule> rules = db.Versions().DistinctBy(x => x.Id).Where(x => x.Enabled).ToDictionary(x => x.Id);
     sealed class FlowWindow
     {
-        readonly Queue<(DateTime at, long up, int seconds)> fast = new(), slow = new();
-        public long FastBytes, SlowBytes;
+        readonly Queue<(DateTime at, long up, int seconds)> fast = new(), slow = new(), longWindow = new();
+        public long FastBytes, SlowBytes, LongBytes;
         public int ActiveSeconds;
         public HashSet<(int,long)> Processes = [];
         public bool AfterClose;
@@ -35,14 +40,32 @@ public sealed class Engine(Ledger db, Settings config)
         public bool Extended(DateTime at) => slow.Count >= 20 && (at - slow.Peek().at).TotalMinutes >= 5;
         public void Add(DateTime at, long up, int seconds)
         {
-            fast.Enqueue((at,up,seconds)); slow.Enqueue((at,up,seconds));
-            FastBytes += up; SlowBytes += up; ActiveSeconds += seconds;
+            fast.Enqueue((at,up,seconds)); slow.Enqueue((at,up,seconds)); longWindow.Enqueue((at,up,seconds));
+            FastBytes += up; SlowBytes += up; LongBytes += up; ActiveSeconds += seconds;
         }
         public void Trim(DateTime now)
         {
             while (fast.TryPeek(out var first) && (now - first.at).TotalSeconds >= 120)
             { var old = fast.Dequeue(); FastBytes -= old.up; ActiveSeconds -= old.seconds; }
             while (slow.TryPeek(out var earlier) && (now - earlier.at).TotalMinutes >= 20) SlowBytes -= slow.Dequeue().up;
+            while (longWindow.TryPeek(out var oldest) && (now - oldest.at).TotalMinutes >= 120) LongBytes -= longWindow.Dequeue().up;
+        }
+        // FlowWindow only receives meaningful samples (>= 1 KiB/s). Requiring both
+        // a long span and many active minutes rejects a short burst carried by
+        // heartbeats while still catching a sustained low-rate background transfer.
+        public bool LongDrip(DateTime at, long threshold)
+        {
+            if (LongBytes < threshold || longWindow.Count < 20 || (at - longWindow.Peek().at).TotalMinutes < 60) return false;
+            var minutes = new HashSet<long>();
+            foreach (var entry in longWindow) minutes.Add(entry.at.Ticks / TimeSpan.TicksPerMinute);
+            return minutes.Count >= 30;
+        }
+        public int LongSpanMinutes(DateTime at) => longWindow.Count == 0 ? 0 : (int)Math.Floor((at - longWindow.Peek().at).TotalMinutes);
+        public int LongActiveMinutes()
+        {
+            var minutes = new HashSet<long>();
+            foreach (var entry in longWindow) minutes.Add(entry.at.Ticks / TimeSpan.TicksPerMinute);
+            return minutes.Count;
         }
     }
     readonly Dictionary<string, FlowWindow> tails = new();
@@ -84,6 +107,7 @@ public sealed class Engine(Ledger db, Settings config)
         {
             var map = frame.Apps.ToDictionary(a => a.Id);
             var fresh = new List<Notice>();
+            var ruleSamples = new Dictionary<string, WindowSample>();
             void Add(string id, string name, string title, string info, bool alert, NoticeKind kind = NoticeKind.General)
             {
                 var n = new Notice(now, id, name, title, info, alert) { Kind = kind };
@@ -190,18 +214,33 @@ public sealed class Engine(Ledger db, Settings config)
                         Add(id, x.Name, "专属规则待复核", "应用版本或身份变化，已改用通用提醒。", false);
                 }
                 tail.Add(now, x.Sent, seconds);
-                bool prolonged = !custom && tail.Extended(now) && tail.SlowBytes >= config.AlertMiB * 1048576L;
-                var hit = rule.Matches(span.Sample(id) with { Sent = tail.FastBytes, ActiveSeconds = Math.Min(120, tail.ActiveSeconds) }) || prolonged;
+                long threshold = config.AlertMiB * 1048576L;
+                bool ruleHit = rule.Matches(span.Sample(id) with { Sent = tail.FastBytes, ActiveSeconds = Math.Min(120, tail.ActiveSeconds) });
+                bool prolonged = !custom && tail.Extended(now) && tail.SlowBytes >= threshold;
+                bool longSlow = !custom && tail.LongDrip(now, threshold);
+                var hit = ruleHit || prolonged || longSlow;
                 span.Warned |= hit;
+                // Snapshot the exact data used above so a dry-run rule cannot see
+                // different bytes, scope or completeness than the alert path.
+                ruleSamples[id] = span.Sample(id) with
+                {
+                    At = now, Sent = tail.FastBytes, ActiveSeconds = Math.Min(120, tail.ActiveSeconds), Warned = hit
+                };
                 if (!hit || !ringing.Add(id)) continue;
-                var title = special ? "有大量上传，来源暂未确认" : span.Closed ? "窗口收起后仍有持续发送" : "后台正在持续发送数据";
+                bool lowRateOnly = longSlow && !prolonged && !ruleHit;
+                var title = special ? (lowRateOnly ? "有长时间发送，来源暂未确认" : "有大量上传，来源暂未确认") :
+                    lowRateOnly ? (span.Closed ? "关窗后长时间低速发送" : "后台长时间低速发送") :
+                    span.Closed ? "窗口收起后仍有持续发送" : "后台正在持续发送数据";
                 var hint = special ? "请核对代理和正在使用的应用。不能确定具体发送方。" :
                    $"{(custom ? "专属规则" : "通用提醒")} · {rule.Label}。传输用途未知，仅凭发送量无法判断 P2P。";
-                Add(id, x.Name, title, hint + (prolonged ? " 最近持续发送。" : $" 近两分钟已发送 {tail.FastBytes / 1048576d:N1} MiB。"), true, NoticeKind.Upload);
+                var detail = lowRateOnly
+                    ? $" 过去 120 分钟累计发送 {tail.LongBytes / 1048576d:N1} MiB，跨度约 {tail.LongSpanMinutes(now)} 分钟，{tail.LongActiveMinutes()} 个活跃分钟。"
+                    : prolonged ? " 最近持续发送。" : $" 近两分钟已发送 {tail.FastBytes / 1048576d:N1} MiB。";
+                Add(id, x.Name, title, hint + detail, true, NoticeKind.Upload);
             }
             if (lastWrite.Date != now.Date) db.Purge(config.Retention);
             if ((now - lastWrite).TotalSeconds >= 30 || now < lastWrite) { Flush(); lastWrite = now; }
-            return new(frame, traffic, current, notices.ToArray(), fresh, now);
+            return new(frame, traffic, current, notices.ToArray(), fresh, now) { RuleSamples = ruleSamples };
         }
     }
 }

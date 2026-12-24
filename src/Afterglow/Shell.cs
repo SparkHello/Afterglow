@@ -44,7 +44,7 @@ internal sealed partial class Shell : Window
     {
         this.studies = studies ?? new StudyBook(data); trial = feed;
         settings = options; db = data; engine = monitor; quit = finish; dir = folder; dismissed = hidden;
-        Title = Program.Lab ? "余迹  ·  免安装实测版  0.3.0" : Program.ObservationOnly ? "余迹  ·  免安装观察版  0.2.0" : "余迹  ·  Afterglow";
+        Title = Program.Lab ? "余迹  ·  免安装实测版  0.3.1" : Program.ObservationOnly ? "余迹  ·  免安装观察版  0.2.0" : "余迹  ·  Afterglow";
         Width = Math.Min(1080, SystemParameters.WorkArea.Width * .92); Height = Math.Min(756, SystemParameters.WorkArea.Height * .92);
         MinWidth = 730; MinHeight = 500; WindowStartupLocation = WindowStartupLocation.CenterScreen;
         UseLayoutRounding = true; SnapsToDevicePixels = true;
@@ -74,7 +74,7 @@ internal sealed partial class Shell : Window
         var bottom = V(); bottom.Margin = new(12, 0, 12, 16);
         var ctl = Btn("", () => Go(5), "Clear"); ctl.HorizontalContentAlignment = HorizontalAlignment.Left; ctl.Padding = new(10);
         status.Text = "正在检查"; status.FontSize = 12; status.Foreground = C("Dim"); status.TextWrapping = TextWrapping.Wrap;
-        ctl.Content = V(T(Program.Lab ? "实测版  0.3.0" : Program.ObservationOnly ? "免安装观察版" : "监测状态", 12, "Ink", true), Gap(status, 4)); bottom.Children.Add(ctl);
+        ctl.Content = V(T(Program.Lab ? "实测版  0.3.1" : Program.ObservationOnly ? "免安装观察版" : "监测状态", 12, "Ink", true), Gap(status, 4)); bottom.Children.Add(ctl);
         bottom.Children.Add(RailButton("完全退出", "\uE8BB", false, () =>
         {
             if (!leases.Any(x => x.Active) || Confirm("完全退出", "退出将解除当前所有临时联网限制并停止监测。继续吗？")) quit();

@@ -151,17 +151,24 @@ class DesktopTest
         {
             if (j==14) studies.Mark(Afterglow.Rules.Label.Idle);
             if (j==21) studies.Mark(Afterglow.Rules.Label.Close);
-            var demo = sample with { HasWindow = j<21, Processes = [inst with { CpuPercent = .3, Path="" }] };
+            var demo = sample with { HasWindow = j<21, Processes = [inst with { CpuPercent = .3 }] };
             studies.Update(live with {Frame = new MonitorFrame([demo],[]), NewAlerts=[], Current = new Dictionary<string,Usage>
                 { [sample.Id]=new(now,sample.Id,sample.Name,1240,555,0,0,0,false) }}, j*3000,new NetworkContext(new(16340,63722),new(4,1,2)));
         }
-        shell.Accept(live with { Frame=new MonitorFrame([sample with {Processes=[inst with {Path=""}]}],[]) }, "");
+        shell.Accept(live with { Frame=new MonitorFrame([sample with {Processes=[inst with {CpuPercent=.3}]}],[]) }, "");
         shell.Go(6); Capture("lab-active");
         // The live button must be available, but no elevation should occur on entering this page.
         if (!Desc(shell).OfType<Button>().Any(x => x.Content?.ToString() == "核验流量" && x.IsEnabled)
             || trial.Health.Busy || trial.Health.Verified) throw new Exception("Unexpected trial start state");
         if (!Shows("窗口收起，进程仍在") || Shows("平均 / 峰值 CPU")) throw new Exception("Study hierarchy");
         shell.Width = 740; shell.Height = 570; Capture("lab-narrow");
+        if (!studies.StartTrial(new Rule(1,1,6,false,"check"), Identity.Scope(sample))) throw new Exception("Unable to start study trial");
+        var trialSample = new WindowSample(now.AddSeconds(119), sample.Id, sample.Name, Identity.Scope(sample), 4*1048576L, 12, false, true, false);
+        var trialSnapshot = live with { Frame = new MonitorFrame([sample with { Processes=[inst with { CpuPercent=.3 }] }],[]),
+            RuleSamples = new Dictionary<string, WindowSample> { [sample.Id] = trialSample }, NewAlerts=[], Notices=[] };
+        studies.Update(trialSnapshot, 40*3000L, new NetworkContext(new(16340,63722),new(4,1,2)));
+        shell.Accept(trialSnapshot, ""); shell.Go(6); Capture("lab-trial");
+        if (!Shows("专属规则试运行 · 进行中") || !Shows("已评估 1 次采样窗口，命中 1 次")) throw new Exception("Study trial summary");
         studies.Mark(Afterglow.Rules.Label.Exit);
         var gone = sample with { SeenRunning=true, Processes=[], WorkingSet=0, Components=[new(ComponentKind.Startup, "Demo", "已登记", true)] };
         var oneHelper = sample with { Processes=[inst with { IsPrimary=false, Name="ExampleHelper.exe", Path="", HasWindow=false, CpuPercent=.01 }],

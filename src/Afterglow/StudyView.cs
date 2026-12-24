@@ -49,6 +49,7 @@ internal sealed partial class Shell
         }
         var headline = new Border();
         var network = new Border();
+        var ruleBox = new Border();
         var timelineRows = new Border();
         var technical = new Border();
         var folded = Disclosure("采样明细", technical);
@@ -69,6 +70,7 @@ internal sealed partial class Shell
             Section("手动标记", T("可选，只用于对照", 12, "Dim"));
             Add(marks, 10);
         }
+        if (active || record.Trial != null) Add(ruleBox, 8);
         Section("状态时间线", T("最近在上", 12, "Dim"));
         Add(timelineRows, 9);
         Add(Panel(V(folded, Divider(), Disclosure("如何理解这些结果", Lines([
@@ -124,6 +126,8 @@ internal sealed partial class Shell
             }
             if (p?.Phase == Phase.Absent && Report.AfterClose(r) is { } lastClose)
                 result.Children.Add(Gap(T(lastClose, 14, "Ink"), 8));
+            if (Report.ResidualLine(r, true) is { } residualLine)
+                result.Children.Add(Gap(T(residualLine, 14, "Ink"), 8));
             result.Children.Add(Gap(T(caption, 13, "Dim"), 7));
             if (p is { Running:true, Label:Marker.Exit, Duration:>= 30 } && p.Phase != Phase.Visible)
                 result.Children.Add(Gap(T($"已观察 {Report.Duration(p.Duration)}" + (p.LoginEntries > 0 ? "   ·   仍有登录启动项" : ""), 12, "Dim"), 7));
@@ -155,11 +159,92 @@ internal sealed partial class Shell
                     health?.Verified == true ? "正在核验应用流量" : health?.Message ?? "未开启应用流量";
                 network.Child = Panel(Row(V(T(description, 14, "Ink", true), Gap(T(on ? "随本轮实测结束，代理转发单列" : "可选，需要一次系统授权", 12, "Dim"), 5)), action), "Soft", 14, 12, false);
             }
+            ruleBox.Child = StudyTrialPanel(r, active);
             timelineRows.Child = StudyRows(r);
             if (folded.IsExpanded) technical.Child = StudyEvidence(r);
         };
         folded.Expanded += (_, _) => technical.Child = StudyEvidence(studies.Current ?? record);
         refreshOptions();
+    }
+
+    FrameworkElement StudyTrialPanel(StudyRecord r, bool active)
+    {
+        var t = r.Trial;
+        if (t == null)
+        {
+            var scope = Find(r.AppId) is { } live ? Identity.Scope(live) : "";
+            var body = V(T("专属规则试运行", 14, "Ink", true),
+                Gap(T(scope.Length > 0 ? "用规则对照本轮实时采样，只记录命中，不触发提醒。" : "目标应用当前不在运行，先打开它再选择规则。", 12, "Dim"), 5));
+            var choose = Btn("选择规则", () => StudyTrialDialog(r), "Clear", "Blue");
+            choose.IsEnabled = scope.Length > 0;
+            return Panel(Row(body, choose), "Soft", 14, 12, false);
+        }
+        var details = V(T(t.Active ? "专属规则试运行 · 进行中" : "专属规则试运行 · 已停止", 14, "Ink", true),
+            Gap(T(t.Rule.Describe(), 12, "Dim"), 5), Gap(T(Report.TrialLine(r), 12, t.Matched > 0 ? "Gold" : "Dim"), 5));
+        var action = t.Active ? Btn("停止试运行", () =>
+        {
+            if (studies.StopTrial()) { Draw(); Tip("试运行已停止，原提醒不受影响"); }
+        }) : Btn("重新选择", () => StudyTrialDialog(r), "Clear", "Blue");
+        return Panel(Row(details, action), "Soft", 14, 12, false);
+    }
+
+    void StudyTrialDialog(StudyRecord record)
+    {
+        var live = Find(record.AppId);
+        var initialScope = live is null ? "" : Identity.Scope(live);
+        var saved = db.Versions(record.AppId).FirstOrDefault(x => x.Enabled) ??
+                    db.Versions(record.AppId).FirstOrDefault();
+        var dlg = Popup("专属规则试运行", 620, 560);
+        var area = new TextBox
+        {
+            Text = saved?.Rule.Serialize() ?? Rule.Example,
+            TextWrapping = TextWrapping.Wrap,
+            AcceptsReturn = true,
+            MinHeight = 76,
+            MaxHeight = 150,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            FontFamily = new FontFamily("Consolas"),
+            MaxLength = 4096
+        };
+        var feedback = T("", 13, "Dim");
+        var start = Btn("开始试运行", () => { }, "Blue");
+        void Validate()
+        {
+            try
+            {
+                var rule = Rule.Parse(area.Text);
+                feedback.Text = rule.Describe();
+                feedback.Foreground = C("Dim");
+                start.IsEnabled = initialScope.Length > 0;
+            }
+            catch (Exception e)
+            {
+                feedback.Text = e.Message;
+                feedback.Foreground = C("Gold");
+                start.IsEnabled = false;
+            }
+        }
+        start.Click += (_, _) =>
+        {
+            try
+            {
+                var rule = Rule.Parse(area.Text);
+                var now = Find(record.AppId);
+                var scope = now is null ? "" : Identity.Scope(now);
+                if (scope.Length == 0) { feedback.Text = "应用已结束或文件发生变化，无法核对适用身份。"; feedback.Foreground = C("Gold"); return; }
+                if (!studies.StartTrial(rule, scope)) { feedback.Text = "当前无法开始试运行，可能已有进行中的试运行。"; feedback.Foreground = C("Gold"); return; }
+                dlg.Close(); Draw(); Tip("试运行已开始。只记录命中，不触发提醒。");
+            }
+            catch (Exception e) { feedback.Text = e.Message; feedback.Foreground = C("Gold"); }
+        };
+        area.TextChanged += (_, _) => Validate();
+        var content = V(T("专属规则试运行", 20, "Ink", true),
+            Gap(T(initialScope.Length > 0 ? $"用一条规则对照「{record.Name}」接下来的实时采样。只记录命中，不触发提醒，也不会执行规则中的建议。" : "目标应用当前不在运行，无法核对适用身份。请先打开它，再回到实测页选择规则。", 13, "Dim"), 8),
+            Gap(Panel(V(T("规则 JSON", 13, "Ink", true), Gap(area, 8), feedback), "Paper", 13), 14),
+            Gap(Choices(start, Btn("取消", () => dlg.Close())), 16),
+            Gap(T("规则只能调整上传提醒条件；试运行不产生通知，不改写已保存规则。不完整样本和身份不一致的样本会跳过。", 12, "Dim"), 2));
+        Validate();
+        DialogContent(dlg, content);
     }
 
     WrapPanel Exports(Func<StudyRecord> record) => Choices(
@@ -178,6 +263,7 @@ internal sealed partial class Shell
             var top = V(T(Report.Title(p.Phase), 14, "Ink", true));
             if (p.Running) top.Children.Add(Gap(T($"{Report.Activity(p)}  ·  {Report.TrafficDescription(p)}", 12, "Dim"), 5));
             if (p.Alerts > 0) top.Children.Add(Gap(T($"触发 {p.Alerts} 次提醒", 12, "Gold"), 4));
+            if (p.LowRateAlerts > 0) top.Children.Add(Gap(T($"其中 {p.LowRateAlerts} 次为长时间低速发送", 12, "Gold"), 4));
             var row = Row(top, p.Label == Marker.Automatic ? null : Pill(Report.Mark(p.Label), "Dim", "Soft"),
                 H(time, Glyph("\uE91F", tone, 12)));
             row.Margin = new(0, 9, 0, 9); rows.Children.Add(row);

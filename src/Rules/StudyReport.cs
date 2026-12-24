@@ -189,7 +189,7 @@ public static class StudyReport
             lastMatchSeconds = t.LastMatch >= 0 ? t.LastMatch : (int?)null,
             rule = new { t.Rule.Schema, t.Rule.UploadMiB, t.Rule.ActiveSeconds, t.Rule.OnlyAfterClose, t.Rule.Suggestion }
         } : null;
-        return JsonSerializer.Serialize(new { schema = 2, build = "0.3.1", bytes = "observed, non-loopback, excludes boundaries",
+        return JsonSerializer.Serialize(new { schema = 2, build = "0.3.2", bytes = "observed, non-loopback, excludes boundaries",
             finish = record.Finish.ToString(), review = record.Review.ToString(), record.Alerts, residual, trial, stages },
             new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
     }

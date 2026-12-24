@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
-    <Version>0.3.1</Version>
+    <Version>0.3.2</Version>
     <AssemblyName>Afterglow.Probe</AssemblyName>
     <RootNamespace>Afterglow.Probe</RootNamespace>
     <Product>余迹 · 临时网络采集助手</Product>
@@ -13,7 +13,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);TEMPORARY_PROBE</DefineConstants>
     <PublishSingleFile Condition="'$(RuntimeIdentifier)'!=''">true</PublishSingleFile>
-    <SelfContained>false</SelfContained>
+    <SelfContained Condition="'$(RuntimeIdentifier)'!=''">true</SelfContained>
     <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
     <UseAppHost>true</UseAppHost>
   </PropertyGroup>

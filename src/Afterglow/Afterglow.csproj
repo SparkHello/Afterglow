@@ -4,7 +4,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>Afterglow</AssemblyName>
     <Version>0.2.0</Version>
-    <Version Condition="'$(FieldLab)'=='true'">0.3.1</Version>
+    <Version Condition="'$(FieldLab)'=='true'">0.3.2</Version>
     <DefineConstants Condition="'$(ObservationOnly)'=='true'">$(DefineConstants);OBSERVATION_ONLY</DefineConstants>
     <DefineConstants Condition="'$(FieldLab)'=='true'">$(DefineConstants);FIELD_LAB;OBSERVATION_ONLY</DefineConstants>
     <Product>余迹 Afterglow</Product>

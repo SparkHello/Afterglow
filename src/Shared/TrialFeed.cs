@@ -95,6 +95,7 @@ public sealed class TrialFeed : IDisposable
     async Task RunAsync(CancellationToken token)
     {
         Process? helper = null;
+        NamedPipeServerStream? pipe = null;
         string reason = "采集连接中断";
         int? exit = null;
         try
@@ -102,7 +103,7 @@ public sealed class TrialFeed : IDisposable
             using var current = Process.GetCurrentProcess();
             var started = current.StartTime.ToUniversalTime().Ticks;
             var nonce = Guid.NewGuid();
-            using var pipe = OpenInput(nonce);
+            pipe = OpenInput(nonce);
             var path = Path.Combine(AppContext.BaseDirectory, "Afterglow.Probe.exe");
             var pin = Assembly.GetEntryAssembly()?.GetCustomAttributes<AssemblyMetadataAttribute>()
                 .FirstOrDefault(x => x.Key == "ProbeHash")?.Value;
@@ -161,6 +162,10 @@ public sealed class TrialFeed : IDisposable
         {
             var stopping = token.IsCancellationRequested;
             state = state with { Message = stopping ? "正在停止助手" : reason, Verified = false };
+            // The helper discovers loss of its read-only consumer when its pipe
+            // closes. Close the server end before waiting, otherwise a graceful
+            // stop always hits the timeout while the helper waits for more data.
+            if (pipe != null) { try { pipe.Dispose(); } catch { } }
             if (helper != null)
             {
                 try
@@ -169,13 +174,30 @@ public sealed class TrialFeed : IDisposable
                     await helper.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
                     exit = helper.ExitCode;
                 }
-                catch (Exception) { }
+                catch (Exception)
+                {
+                    // A failed apphost or an interrupted native trace start can
+                    // outlive the wait. It is our own verified helper, so end that
+                    // exact process instead of leaving an orphan behind.
+                    try
+                    {
+                        if (!helper.HasExited)
+                        {
+                            helper.Kill();
+                            exit = helper.WaitForExit(3000) ? helper.ExitCode : null;
+                        }
+                    }
+                    catch (Exception) { }
+                }
                 helper.Dispose();
             }
+            if (pipe != null) { try { pipe.Dispose(); } catch { } }
             if (stopping) reason = "已停止应用流量";
             if (helper != null && exit == null || exit == 22) reason = "助手停止状态待核实";
             if (exit == 21) reason = "已达两小时上限";
             if (exit is 11 or 12 or 13 or 14) reason = "助手启动检查失败";
+            if (!stopping && exit.HasValue && reason is "采集连接超时" or "采集连接中断")
+                reason = $"临时助手未能启动（退出码 {exit}）";
             state = state with { Message = reason, Busy = false, ExitCode = exit };
             buffer.Push(TrafficFrame.Offline(reason));
         }

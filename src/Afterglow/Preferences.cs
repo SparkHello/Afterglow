@@ -76,7 +76,7 @@ internal sealed partial class Shell
               studies.Reset(); if (trial != null) _ = trial.StopAsync();
               engine.Clear(); current = null; dismissed.Clear(); Tip("历史已清空");
           }, "Paper", "Red")));
-        Add(T(Program.Lab ? "余迹  0.3.1     ·     Windows x64" : "余迹  0.2.0     ·     Windows x64", 12, "Dim"), 12);
+        Add(T(Program.Lab ? "余迹  0.3.2     ·     Windows x64" : "余迹  0.2.0     ·     Windows x64", 12, "Dim"), 12);
     }
     void RulesPage()
     {

@@ -10,7 +10,7 @@ try {
     $installer = if(!$PreviewOnly){ (Get-Content -LiteralPath work\last-build.txt -Encoding utf8).Trim() }
     $expected = if ($Lab) { (Get-Content -LiteralPath work\last-lab.txt -Encoding utf8).Trim() } else { (Get-Content -LiteralPath work\last-preview.txt -Encoding utf8).Trim() }
     $preview = Join-Path $base 'unpacked'
-    $archive = if ($Lab){ (Resolve-Path -LiteralPath dist\Afterglow-Lab-0.3.1-x64.zip).Path }else{ (Resolve-Path -LiteralPath dist\Afterglow-Preview-0.2.0-x64.zip).Path }
+    $archive = if ($Lab){ (Resolve-Path -LiteralPath dist\Afterglow-Lab-0.3.2-x64.zip).Path }else{ (Resolve-Path -LiteralPath dist\Afterglow-Preview-0.2.0-x64.zip).Path }
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $preview)
     foreach ($payload in 'Afterglow.exe','Afterglow.dll','Afterglow.deps.json','UserGuide.md','licenses\NOTICE.txt','Afterglow.Rules.dll','SQLitePCLRaw.provider.winsqlite3.dll') {
         if (!$PreviewOnly -and !(Test-Path -LiteralPath (Join-Path $installer $payload))) { throw "Installer staging incomplete at $payload" }
@@ -23,7 +23,18 @@ try {
     if ($Lab) {
         if ((Get-FileHash "$preview\Afterglow.Probe.exe").Hash -ne (Get-FileHash "$expected\Afterglow.Probe.exe").Hash) {throw "Helper mismatch"}
         if (Test-Path "$preview\Afterglow.FieldRun.exe") {throw "Unexpected field driver"}
-        if ((Get-Item "$preview\Afterglow.exe").VersionInfo.FileVersion -notlike '0.3.1*') {throw "Unexpected version"}
+        if ((Get-Item "$preview\Afterglow.exe").VersionInfo.FileVersion -notlike '0.3.2*') {throw "Unexpected version"}
+        # The helper is launched from an elevated process whose DOTNET_ROOT may
+        # point at this folder. It must carry its own runtime and fail on the
+        # usage check (exit 11), not sit in a missing-runtime error dialog.
+        $psi = [System.Diagnostics.ProcessStartInfo]::new("$preview\Afterglow.Probe.exe")
+        $psi.UseShellExecute = $false
+        $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+        $psi.Environment["DOTNET_ROOT"] = $preview
+        $psi.Environment["DOTNET_ROOT_X64"] = $preview
+        $probe = [System.Diagnostics.Process]::Start($psi)
+        if (!$probe.WaitForExit(15000)) { try { $probe.Kill() } catch { }; throw 'Self-contained helper check timed out' }
+        if ($probe.ExitCode -ne 11) { throw "Unexpected helper usage exit code $($probe.ExitCode)" }
     }
     $targets = @($preview)
     if (!$PreviewOnly) { $targets+=$installer }

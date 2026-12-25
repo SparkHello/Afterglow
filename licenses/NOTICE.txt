@@ -1,4 +1,4 @@
-余迹 Afterglow 0.1.0 — Third-party notices
+余迹 Afterglow 0.3.2 — Third-party notices
 
 .NET and Windows Desktop Runtime 10.0.16
 Copyright (c) .NET Foundation and Contributors. See dotnet-license.txt, windowsdesktop-license.txt and dotnet-third-party.txt.
